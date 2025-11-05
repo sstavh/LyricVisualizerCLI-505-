@@ -1,21 +1,20 @@
-#!/usr/bin/env python3
+
 import os, sys, re, shutil, difflib, tempfile, requests
 import numpy as np
 import sounddevice as sd
 import soundfile as sf
 import pyfiglet
 
-#if the lyrics don't appear, make sure the file is the song name, preferably (songname, author).mp3
-AUDIO_FILE   = "Sweather Weather.mp3"   # your song hear
-START_TIME   = 39  # if you want to skip in certain parts
+
+AUDIO_FILE   = "505.wav"
+START_TIME   = 39
 
 LRC_FOLDER   = os.path.expanduser("~/lyrics")
 BLOCKSIZE    = 2048
 
 
 
-# if the lyrics don't sync you can manually adjust its' offset here
-# in seconds.,, positive number for backwards, negative for forwards.
+
 LYRIC_OFFSET = -1.7
 
 
@@ -109,15 +108,41 @@ def dim_color(text, r, g, b, factor=0.4):
     rr = int(r*factor); gg = int(g*factor); bb = int(b*factor)
     return f"\033[38;2;{rr};{gg};{bb}m{text}\033[0m"
 
-def render_lyrics_block(idx, r, g, b):
-    lines = []
-    if idx < len(lyrics):
-        lines.append(colorize(lyrics[idx][1], r, g, b))
+def render_lyrics_block(idx, r, g, b, play_time):
+    if not lyrics or idx >= len(lyrics):
+        return ""
+
+    current_time = play_time
+    start_time = lyrics[idx][0]
+    next_time = lyrics[idx + 1][0] if idx + 1 < len(lyrics) else start_time + 3
+
+
+    duration = max(0.001, next_time - start_time)
+    elapsed = np.clip((current_time - start_time) / duration, 0, 1)
+
+
+    if elapsed < 0.5:
+        intensity = elapsed * 2     # 0 → 1
+    else:
+        intensity = 1 - (elapsed - 0.5) * 2  # 1 → 0
+
+    intensity = np.clip(intensity * 1.2, 0.3, 1.0)
+
+    rr = int(r * intensity)
+    gg = int(g * intensity)
+    bb = int(b * intensity)
+
+    lines = [colorize(lyrics[idx][1], rr, gg, bb)]
+
     for n in range(1, 3):
         if idx + n < len(lyrics):
+            dim_factor = max(0.2, 1 - n * 0.3)
+            rr2, gg2, bb2 = int(r * dim_factor), int(g * dim_factor), int(b * dim_factor)
             lines.append("")
-            lines.append(dim_color(lyrics[idx + n][1], r, g, b, 0.4))
+            lines.append(dim_color(lyrics[idx + n][1], rr2, gg2, bb2, 0.4))
+
     return "\n".join(lines)
+
 
 def callback(outdata, frames, time_info, status):
     global start_idx, lyric_index
@@ -160,7 +185,8 @@ def callback(outdata, frames, time_info, status):
 
     if lyrics:
         screen.append("")
-        screen.append(render_lyrics_block(lyric_index, r, g, b))
+        screen.append(render_lyrics_block(lyric_index, r, g, b, play_time))
+
 
     sys.stdout.write("\033[H\033[J" + "\n".join(screen))
     sys.stdout.flush()
